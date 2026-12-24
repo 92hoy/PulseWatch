@@ -2,6 +2,7 @@
 
 > 실시간 웹사이트·API 상태 모니터링 & 알림 대시보드 — FastAPI, `httpx`, `asyncio`, `APScheduler`, Chart.js 기반 프로덕션 옵저버빌리티 콘솔
 
+[![CI](https://github.com/92hoy/PulseWatch/actions/workflows/ci.yml/badge.svg)](https://github.com/92hoy/PulseWatch/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00?logo=sqlalchemy&logoColor=white)
@@ -14,11 +15,12 @@
 ## 목차
 
 1. [프로젝트 소개 & 핵심 기능](#프로젝트-소개--핵심-기능)
-2. [아키텍처 & 폴더 구조](#아키텍처--폴더-구조)
-3. [설치부터 실행까지 (Step-by-Step)](#설치부터-실행까지-step-by-step)
-4. [API 엔드포인트 요약](#api-엔드포인트-요약)
-5. [트러블슈팅](#트러블슈팅)
-6. [문서 및 라이선스](#문서-및-라이선스)
+2. [📸 Screenshots](#-screenshots)
+3. [아키텍처 & 폴더 구조](#아키텍처--폴더-구조)
+4. [설치부터 실행까지 (Step-by-Step)](#설치부터-실행까지-step-by-step)
+5. [API 엔드포인트 요약](#api-엔드포인트-요약)
+6. [트러블슈팅](#트러블슈팅)
+7. [문서 및 라이선스](#문서-및-라이선스)
 
 ---
 
@@ -31,6 +33,15 @@
 - **Flapping 방지 상태 전환 알림 & Webhook 연동**: 동일 상태 반복 시 알림 폭주를 차단하고, 실제 상태 전환(`UP → DOWN`, `DOWN → UP`, `UP → DEGRADED` 등) 시에만 `AlertEvent`를 생성하며 Slack/Discord 호환 JSON Webhook을 비동기로 전송합니다.
 - **즉시 시연 가능한 내장 데모 엔드포인트 & 24H 자동 시딩**: `/mock/healthy`, `/mock/slow`, `/mock/flaky`, `/mock/down` 엔드포인트와 최초 실행 시 24시간 분량의 시계열 체크 이력·알림 샘플을 자동 시딩해 첫 접속부터 풍부한 차트를 확인할 수 있습니다.
 - **프로덕션 UI/UX (빌드 단계 없음)**: 다크 모드 기본 + 라이트 모드 토글(`localStorage` 유지), Chart.js 그라데이션 에어리어 차트(`1H` / `24H` / `7D`), 최근 10회 미니 업타임 바, 15초 자동 새로고침, CSV 다운로드, 네이티브 `<dialog>` CRUD 모달을 제공합니다.
+
+---
+
+## 📸 Screenshots
+
+| Dark Mode | Light Mode |
+| :---: | :---: |
+| ![PulseWatch Dark Mode](docs/images/pulsewatch-dark.png) | ![PulseWatch Light Mode](docs/images/pulsewatch-light.png) |
+| 다크 모드 — 실시간 KPI, 응답시간 추이 차트, 미니 업타임 바 & 알림 피드 | 라이트 모드 — 테마 전환 및 인터랙티브 메트릭 뷰 |
 
 ---
 
