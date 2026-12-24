@@ -23,6 +23,12 @@
   --pw-chart-tick: #94A3B8;
   --pw-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
   --pw-backdrop: rgba(2, 6, 23, 0.72);
+  --pw-banner-bg: rgba(16, 185, 129, 0.08);
+  --pw-banner-border: rgba(16, 185, 129, 0.26);
+  --pw-tooltip-bg: #1E293B;
+  --pw-tooltip-text: #F8FAFC;
+  --pw-tooltip-border: rgba(148, 163, 184, 0.34);
+  --pw-tooltip-shadow: 0 14px 32px -10px rgba(0, 0, 0, 0.65);
 }
 
 :root[data-theme="light"] {
@@ -47,6 +53,12 @@
   --pw-chart-tick: #475569;
   --pw-shadow: 0 10px 30px -15px rgba(15, 23, 42, 0.14);
   --pw-backdrop: rgba(15, 23, 42, 0.45);
+  --pw-banner-bg: rgba(16, 185, 129, 0.08);
+  --pw-banner-border: rgba(5, 150, 105, 0.24);
+  --pw-tooltip-bg: #0F172A;
+  --pw-tooltip-text: #F8FAFC;
+  --pw-tooltip-border: rgba(15, 23, 42, 0.2);
+  --pw-tooltip-shadow: 0 14px 32px -12px rgba(15, 23, 42, 0.35);
 }
 
 * {
@@ -74,6 +86,40 @@ body.pw-body {
 .pw-color-degraded { color: var(--pw-degraded); }
 .pw-color-down { color: var(--pw-down); }
 .pw-border-b { border-color: var(--pw-border); }
+
+/* Friendly Top Intro Banner */
+.pw-intro-banner {
+  background-color: var(--pw-banner-bg);
+  border: 1px solid var(--pw-banner-border);
+}
+
+.pw-intro-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--pw-up);
+}
+
+.pw-intro-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--pw-text-muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.pw-intro-close:hover {
+  background: var(--pw-surface-hover);
+  color: var(--pw-text);
+}
 
 /* Navbar */
 .pw-navbar {
@@ -130,10 +176,8 @@ body.pw-body {
 }
 
 .pw-mini-stat-label {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: var(--pw-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .pw-mini-stat-value {
@@ -142,6 +186,72 @@ body.pw-body {
   font-size: 0.95rem;
   font-weight: 600;
   color: var(--pw-text);
+}
+
+/* Accessible ? Toggletip Button & Popover */
+.pw-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--pw-text-muted);
+  background: var(--pw-surface-elevated);
+  border: 1px solid var(--pw-border-strong);
+  cursor: pointer;
+  flex-shrink: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+.pw-help-btn:hover,
+.pw-help-btn:focus-visible,
+.pw-help-btn[aria-expanded="true"] {
+  color: #FFFFFF;
+  background: var(--pw-accent);
+  border-color: var(--pw-accent);
+  outline: none;
+}
+.pw-help-btn:focus-visible {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3);
+}
+
+.pw-tooltip[popover] {
+  max-width: 260px;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background-color: var(--pw-tooltip-bg);
+  color: var(--pw-tooltip-text);
+  border: 1px solid var(--pw-tooltip-border);
+  box-shadow: var(--pw-tooltip-shadow);
+  font-family: "Pretendard", "Inter", system-ui, sans-serif;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  z-index: 60;
+}
+
+@supports (position-area: block-start) {
+  .pw-tooltip[popover] {
+    inset: auto;
+    margin: 0 0 8px 0;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .pw-tooltip[popover]:not(.\:popover-open) {
+    display: none;
+  }
 }
 
 /* Buttons */
@@ -226,7 +336,6 @@ body.pw-body {
   border-radius: 6px;
   font-size: 0.72rem;
   font-weight: 600;
-  font-family: "JetBrains Mono", monospace;
   color: var(--pw-text-muted);
   cursor: pointer;
   transition: all 140ms ease;
@@ -246,6 +355,7 @@ body.pw-body {
   width: 32px;
   height: 32px;
   border-radius: 9px;
+  flex-shrink: 0;
 }
 .pw-kpi-indigo { background: rgba(99, 102, 241, 0.14); color: #818CF8; }
 .pw-kpi-emerald { background: rgba(16, 185, 129, 0.14); color: #10B981; }
@@ -293,13 +403,12 @@ body.pw-body {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.2rem 0.6rem;
+  padding: 0.22rem 0.65rem;
   border-radius: 999px;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  font-family: "JetBrains Mono", monospace;
-  letter-spacing: 0.03em;
   border: 1px solid transparent;
+  white-space: nowrap;
 }
 .pw-badge-up {
   color: #10B981;
@@ -337,13 +446,20 @@ body.pw-body {
   background: rgba(244, 63, 94, 0.14);
 }
 
-/* Inputs */
+/* Inputs & Helper Text */
 .pw-label {
   display: block;
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--pw-text-secondary);
   margin-bottom: 0.35rem;
+}
+
+.pw-helper {
+  margin-top: 0.3rem;
+  font-size: 0.71rem;
+  color: var(--pw-text-muted);
+  line-height: 1.4;
 }
 
 .pw-input {
@@ -377,10 +493,8 @@ body.pw-body {
 
 .pw-table th {
   padding: 0.75rem 1rem;
-  font-size: 0.7rem;
+  font-size: 0.74rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--pw-text-muted);
   border-bottom: 1px solid var(--pw-border);
   white-space: nowrap;
@@ -455,7 +569,7 @@ body.pw-body {
 
 /* Native <dialog> Modals */
 dialog.pw-dialog {
-  width: min(560px, calc(100vw - 2rem));
+  width: min(580px, calc(100vw - 2rem));
   padding: 0;
   border-radius: 16px;
   background: var(--pw-surface);
