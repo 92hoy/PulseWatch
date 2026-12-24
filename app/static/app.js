@@ -4,6 +4,7 @@
   "use strict";
 
   const THEME_STORAGE_KEY = "pulsewatch-theme";
+  const INTRO_DISMISSED_KEY = "pulsewatch-intro-dismissed";
   const AUTO_REFRESH_MS = 15000;
 
   const state = {
@@ -25,6 +26,9 @@
   const dom = {};
 
   function cacheDom() {
+    dom.introBanner = document.getElementById("intro-banner");
+    dom.introBannerClose = document.getElementById("intro-banner-close");
+
     dom.lastUpdated = document.getElementById("last-updated-label");
     dom.autoRefreshToggle = document.getElementById("auto-refresh-toggle");
     dom.checkAllBtn = document.getElementById("check-all-btn");
@@ -98,6 +102,22 @@
     const div = document.createElement("div");
     div.textContent = value == null ? "" : String(value);
     return div.innerHTML;
+  }
+
+  function formatStatusLabel(status) {
+    const s = (status || "UNKNOWN").toUpperCase();
+    if (s === "UP") return "정상 (UP)";
+    if (s === "DEGRADED") return "지연 (느림)";
+    if (s === "DOWN") return "장애 (중단)";
+    return "점검 대기";
+  }
+
+  function formatSeverityLabel(severity) {
+    const s = (severity || "").toUpperCase();
+    if (s === "CRITICAL") return "장애";
+    if (s === "WARNING") return "주의";
+    if (s === "RECOVERY") return "복구";
+    return severity || "알림";
   }
 
   function formatRelativeTime(iso) {
@@ -181,6 +201,133 @@
     return res.json();
   }
 
+  /* Dismissible Intro Banner */
+  function initIntroBanner() {
+    if (!dom.introBanner) return;
+    try {
+      if (localStorage.getItem(INTRO_DISMISSED_KEY) === "1") {
+        dom.introBanner.classList.add("hidden");
+      }
+    } catch (_err) {}
+
+    if (dom.introBannerClose) {
+      dom.introBannerClose.addEventListener("click", () => {
+        dom.introBanner.classList.add("hidden");
+        try {
+          localStorage.setItem(INTRO_DISMISSED_KEY, "1");
+        } catch (_err) {}
+      });
+    }
+  }
+
+  /* Accessible ? Toggletip Support & Viewport-Clamped Fallback */
+  function initToggletips() {
+    // Where popover="hint" is unsupported (defaults to manual), switch toggletips to "auto" on open.
+    const probe = document.createElement("div");
+    probe.popover = "hint";
+    if (probe.popover !== "hint") {
+      document.addEventListener(
+        "beforetoggle",
+        ({ target, newState }) => {
+          if (!(target instanceof HTMLElement)) return;
+          const isToggletip =
+            target.getAttribute("popover") === "hint" &&
+            document.querySelector(`[popovertarget="${CSS.escape(target.id)}"]`);
+          if (newState === "open" && isToggletip) {
+            target.popover = "auto";
+          }
+        },
+        true
+      );
+    }
+
+    const supportsAnchor = typeof CSS !== "undefined" && CSS.supports("position-area: block-start");
+
+    function positionTooltipFallback(trigger, tip) {
+      if (!trigger || !tip || supportsAnchor) return;
+      tip.style.inset = "auto";
+      tip.style.margin = "0";
+      tip.style.position = "fixed";
+      const tr = trigger.getBoundingClientRect();
+      const tipRect = tip.getBoundingClientRect();
+      const pad = 12;
+      const gap = 8;
+
+      let left = tr.left + tr.width / 2 - tipRect.width / 2;
+      left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+      let top = tr.top - tipRect.height - gap;
+      if (top < pad) {
+        top = Math.min(window.innerHeight - tipRect.height - pad, tr.bottom + gap);
+      }
+
+      tip.style.left = `${Math.round(left)}px`;
+      tip.style.top = `${Math.round(top)}px`;
+    }
+
+    // Keep aria-expanded synchronized from the popover toggle event (capture phase; toggle doesn't bubble).
+    document.addEventListener(
+      "toggle",
+      (event) => {
+        const tip = event.target;
+        if (!(tip instanceof HTMLElement) || !tip.id || !tip.classList.contains("pw-tooltip")) return;
+        const isOpen = event.newState === "open";
+        const triggers = document.querySelectorAll(`[popovertarget="${CSS.escape(tip.id)}"], [interestfor="${CSS.escape(tip.id)}"]`);
+        triggers.forEach((btn) => {
+          btn.setAttribute("aria-expanded", String(isOpen));
+        });
+        if (isOpen && triggers.length > 0) {
+          positionTooltipFallback(triggers[0], tip);
+        }
+      },
+      true
+    );
+
+    // Fallback hover/focus open-close for browsers without native interestfor.
+    if (!("interestForElement" in HTMLButtonElement.prototype)) {
+      const triggers = document.querySelectorAll(".pw-help-btn[popovertarget]");
+      triggers.forEach((trigger) => {
+        const tipId = trigger.getAttribute("popovertarget");
+        const tip = tipId ? document.getElementById(tipId) : null;
+        if (!tip) return;
+
+        let hideTimer = null;
+        const cancelHide = () => {
+          if (hideTimer) {
+            clearTimeout(hideTimer);
+            hideTimer = null;
+          }
+        };
+        const show = () => {
+          cancelHide();
+          try {
+            if (!tip.matches(":popover-open")) {
+              tip.showPopover();
+            }
+            positionTooltipFallback(trigger, tip);
+          } catch (_err) {}
+        };
+        const scheduleHide = () => {
+          cancelHide();
+          hideTimer = setTimeout(() => {
+            try {
+              if (tip.matches(":popover-open")) {
+                tip.hidePopover();
+              }
+            } catch (_err) {}
+          }, 120);
+        };
+
+        trigger.addEventListener("mouseenter", show);
+        trigger.addEventListener("mouseleave", scheduleHide);
+        trigger.addEventListener("focus", show);
+        trigger.addEventListener("blur", scheduleHide);
+        tip.addEventListener("mouseenter", cancelHide);
+        tip.addEventListener("mouseleave", scheduleHide);
+      });
+    }
+  }
+
   /* Theme Management */
   function getCurrentTheme() {
     return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -253,11 +400,12 @@
     const emptyCount = Math.max(0, slots - padded.length);
     let html = "";
     for (let i = 0; i < emptyCount; i++) {
-      html += `<span class="pw-uptime-bar bar-empty" title="데이터 없음"></span>`;
+      html += `<span class="pw-uptime-bar bar-empty" title="점검 기록 없음"></span>`;
     }
     for (const pt of padded) {
       const cls = pt.status === "UP" ? "bar-up" : pt.status === "DEGRADED" ? "bar-degraded" : "bar-down";
-      const title = `${pt.status} · ${Number(pt.latency_ms).toFixed(1)}ms · HTTP ${pt.status_code ?? "ERR"} (${formatClock(pt.checked_at)})`;
+      const label = formatStatusLabel(pt.status);
+      const title = `${label} · ${Number(pt.latency_ms).toFixed(1)}ms · HTTP ${pt.status_code ?? "오류"} (${formatClock(pt.checked_at)})`;
       html += `<span class="pw-uptime-bar ${cls}" title="${escapeHtml(title)}"></span>`;
     }
     return `<div class="pw-uptime-bars" aria-label="최근 10회 상태">${html}</div>`;
@@ -276,8 +424,8 @@
         <tr>
           <td colspan="7" class="py-12 text-center">
             <div class="flex flex-col items-center gap-2 pw-text-muted">
-              <p class="text-sm font-medium">${state.targets.length === 0 ? "등록된 모니터링 타깃이 없습니다." : "검색 조건에 일치하는 타깃이 없습니다."}</p>
-              <p class="text-xs">${state.targets.length === 0 ? '우측 상단 "타깃 추가" 버튼으로 첫 엔드포인트를 등록해 보세요.' : "검색어 또는 상태 필터를 변경해 보세요."}</p>
+              <p class="text-sm font-medium">${state.targets.length === 0 ? "아직 감시 중인 서비스가 없습니다." : "검색 조건에 맞는 서비스가 없습니다."}</p>
+              <p class="text-xs">${state.targets.length === 0 ? '오른쪽 위 "서비스 추가" 버튼으로 첫 주소를 등록해 보세요.' : "검색어 또는 상태 필터를 바꿔보세요."}</p>
             </div>
           </td>
         </tr>`;
@@ -298,7 +446,7 @@
               <div class="min-w-[180px] max-w-[300px]">
                 <div class="flex items-center gap-2">
                   <span class="font-semibold pw-text-primary truncate">${escapeHtml(t.name)}</span>
-                  ${t.is_active ? "" : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 pw-text-muted">PAUSED</span>'}
+                  ${t.is_active ? "" : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/20 pw-text-muted">일시중지</span>'}
                 </div>
                 <p class="text-xs font-mono pw-text-muted truncate mt-0.5" title="${escapeHtml(t.url)}">${escapeHtml(t.url)}</p>
                 ${errHint}
@@ -307,7 +455,7 @@
             <td>
               <span class="${badgeClass(t.current_status)}">
                 <span class="${dotClass(t.current_status, t.current_status !== 'UNKNOWN')}"></span>
-                ${escapeHtml(t.current_status)}
+                ${escapeHtml(formatStatusLabel(t.current_status))}
               </span>
             </td>
             <td>${renderUptimeBars(t.recent_checks)}</td>
@@ -318,10 +466,10 @@
             </td>
             <td class="text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1" data-row-actions>
-                <button type="button" class="pw-btn pw-btn-ghost h-8 px-2 text-xs" data-action="check" data-id="${t.id}" title="즉시 점검">
+                <button type="button" class="pw-btn pw-btn-ghost h-8 px-2 text-xs" data-action="check" data-id="${t.id}" title="지금 바로 점검">
                   <i data-lucide="play" class="w-3.5 h-3.5"></i>
                 </button>
-                <button type="button" class="pw-btn pw-btn-ghost h-8 px-2 text-xs" data-action="edit" data-id="${t.id}" title="수정">
+                <button type="button" class="pw-btn pw-btn-ghost h-8 px-2 text-xs" data-action="edit" data-id="${t.id}" title="설정 수정">
                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                 </button>
                 <button type="button" class="pw-btn pw-btn-ghost h-8 px-2 text-xs hover:text-rose-400" data-action="delete" data-id="${t.id}" title="삭제">
@@ -342,8 +490,8 @@
       dom.alertsFeed.innerHTML = `
         <div class="h-full min-h-[200px] flex flex-col items-center justify-center text-center pw-text-muted">
           <i data-lucide="check-circle-2" class="w-8 h-8 mb-2 opacity-50"></i>
-          <p class="text-sm font-medium">${state.unackedOnly ? "미확인 알림이 없습니다." : "아직 발생한 알림이 없습니다."}</p>
-          <p class="text-xs mt-1">상태 전환이 감지되면 이곳에 기록됩니다.</p>
+          <p class="text-sm font-medium">${state.unackedOnly ? "확인할 알림이 없습니다." : "아직 발생한 알림이 없습니다."}</p>
+          <p class="text-xs mt-1">서비스 상태가 바뀔 때 이곳에 자동으로 기록됩니다.</p>
         </div>`;
       refreshIcons();
       return;
@@ -352,21 +500,22 @@
     dom.alertsFeed.innerHTML = state.alerts
       .map((a) => {
         const sevClass = a.severity === "CRITICAL" ? "pw-badge-down" : a.severity === "WARNING" ? "pw-badge-degraded" : "pw-badge-up";
+        const transitionText = `${formatStatusLabel(a.previous_status)} → ${formatStatusLabel(a.new_status)}`;
         return `
           <div class="pw-alert-item ${a.acknowledged ? "is-acked" : ""}">
             <div class="flex items-start justify-between gap-2">
-              <span class="pw-badge ${sevClass}">${escapeHtml(a.severity)}</span>
+              <span class="pw-badge ${sevClass}">${escapeHtml(formatSeverityLabel(a.severity))}</span>
               <span class="text-[11px] font-mono pw-text-muted tabular-nums">${formatRelativeTime(a.created_at)}</span>
             </div>
             <p class="text-xs font-semibold pw-text-primary mt-2 truncate">${escapeHtml(a.target_name)}</p>
-            <p class="text-[11px] font-mono pw-text-secondary mt-0.5">${escapeHtml(a.previous_status)} → ${escapeHtml(a.new_status)}</p>
+            <p class="text-[11px] pw-text-secondary mt-0.5">${escapeHtml(transitionText)}</p>
             <p class="text-xs pw-text-muted mt-1 leading-relaxed break-words">${escapeHtml(a.message)}</p>
             <div class="mt-2.5 flex items-center justify-between gap-2">
-              <span class="text-[11px] pw-text-muted">${a.webhook_sent ? "Webhook 전송됨" : "로컬 기록"}</span>
+              <span class="text-[11px] pw-text-muted">${a.webhook_sent ? "외부 알림 전송됨" : "대시보드 기록"}</span>
               ${
                 a.acknowledged
-                  ? '<span class="text-[11px] pw-color-up font-medium">확인 완료</span>'
-                  : `<button type="button" class="pw-btn pw-btn-secondary h-7 px-2.5 text-[11px]" data-ack-id="${a.id}">확인 (Ack)</button>`
+                  ? '<span class="text-[11px] pw-color-up font-medium">확인됨</span>'
+                  : `<button type="button" class="pw-btn pw-btn-secondary h-7 px-2.5 text-[11px]" data-ack-id="${a.id}">확인 완료</button>`
               }
             </div>
           </div>
@@ -381,7 +530,7 @@
     const selectedTarget = state.targets.find((t) => t.id === state.selectedTargetId);
 
     if (!selectedTarget || !metrics) {
-      dom.chartTargetName.textContent = "타깃을 선택하세요";
+      dom.chartTargetName.textContent = "서비스를 선택하세요";
       dom.chartTargetUrl.textContent = "—";
       dom.chartTargetBadge.classList.add("hidden");
       dom.exportCsvBtn.disabled = true;
@@ -400,14 +549,14 @@
     dom.chartTargetName.textContent = selectedTarget.name;
     dom.chartTargetUrl.textContent = selectedTarget.url;
     dom.chartTargetBadge.className = badgeClass(selectedTarget.current_status);
-    dom.chartTargetBadge.textContent = selectedTarget.current_status;
+    dom.chartTargetBadge.textContent = formatStatusLabel(selectedTarget.current_status);
     dom.chartTargetBadge.classList.remove("hidden");
     dom.exportCsvBtn.disabled = false;
 
     dom.metricAvg.textContent = `${Number(metrics.avg_latency_ms || 0).toFixed(1)} ms`;
     dom.metricP95.textContent = `${Number(metrics.p95_latency_ms || 0).toFixed(1)} ms`;
     dom.metricUptime.textContent = `${Number(metrics.uptime_pct || 0).toFixed(2)}%`;
-    dom.metricTotal.textContent = String(metrics.total_checks || 0);
+    dom.metricTotal.textContent = `${Number(metrics.total_checks || 0)}회`;
 
     const points = metrics.points || [];
     if (points.length === 0) {
@@ -427,7 +576,7 @@
     const tickColor = styles.getPropertyValue("--pw-chart-tick").trim() || "#94A3B8";
     const isDark = getCurrentTheme() === "dark";
 
-    const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+    const gradient = ctx.createLinearGradient(0, 0, 0, 250);
     gradient.addColorStop(0, accent.fillTop);
     gradient.addColorStop(1, accent.fillBottom);
 
@@ -447,7 +596,7 @@
         labels,
         datasets: [
           {
-            label: "응답시간 (ms)",
+            label: "응답속도 (ms)",
             data: values,
             borderColor: accent.stroke,
             borderWidth: 2,
@@ -478,8 +627,8 @@
             callbacks: {
               label: (ctxItem) => {
                 const pt = points[ctxItem.dataIndex];
-                const code = pt.status_code != null ? `HTTP ${pt.status_code}` : "ERR";
-                return ` ${Number(pt.latency_ms).toFixed(1)} ms · ${pt.status} (${code})`;
+                const code = pt.status_code != null ? `HTTP ${pt.status_code}` : "연결 오류";
+                return ` ${Number(pt.latency_ms).toFixed(1)} ms · ${formatStatusLabel(pt.status)} (${code})`;
               },
             },
           },
@@ -517,7 +666,7 @@
       const metrics = await apiFetch(`/api/targets/${targetId}/metrics?range=${encodeURIComponent(range)}`);
       renderChart(metrics);
     } catch (err) {
-      showToast(`메트릭 조회 실패: ${err.message}`, "error");
+      showToast(`그래프 데이터 조회 실패: ${err.message}`, "error");
     }
   }
 
@@ -548,7 +697,7 @@
         renderChart(null);
       }
     } catch (err) {
-      if (!silent) showToast(`데이터 동기화 실패: ${err.message}`, "error");
+      if (!silent) showToast(`화면 동기화 실패: ${err.message}`, "error");
     }
   }
 
@@ -578,8 +727,8 @@
     dom.fieldTimeout.value = "5";
     dom.fieldLatency.value = "800";
     dom.fieldActive.checked = true;
-    dom.targetModalTitle.textContent = "새 모니터링 타깃 추가";
-    dom.modalSubmitBtn.textContent = "타깃 생성";
+    dom.targetModalTitle.textContent = "새 서비스 추가";
+    dom.modalSubmitBtn.textContent = "서비스 등록";
     dom.targetModal.showModal();
   }
 
@@ -594,14 +743,14 @@
     dom.fieldLatency.value = String(target.latency_threshold_ms);
     dom.fieldKeyword.value = target.expected_keyword || "";
     dom.fieldActive.checked = Boolean(target.is_active);
-    dom.targetModalTitle.textContent = "모니터링 타깃 수정";
+    dom.targetModalTitle.textContent = "서비스 설정 수정";
     dom.modalSubmitBtn.textContent = "변경 사항 저장";
     dom.targetModal.showModal();
   }
 
   function openDeleteModal(target) {
     state.pendingDeleteId = target.id;
-    dom.deleteModalDesc.textContent = `"${target.name}" 타깃과 연결된 모든 점검 이력 및 알림 기록이 삭제됩니다.`;
+    dom.deleteModalDesc.textContent = `"${target.name}" 서비스와 연결된 모든 과거 점검 기록 및 알림 내역이 삭제됩니다.`;
     dom.deleteModal.showModal();
   }
 
@@ -614,10 +763,10 @@
       dom.autoRefreshToggle.setAttribute("aria-pressed", String(state.autoRefresh));
       if (state.autoRefresh) {
         startAutoRefresh();
-        showToast("15초 자동 새로고침이 활성화되었습니다.", "info");
+        showToast("15초 자동 갱신이 켜졌습니다.", "info");
       } else {
         stopAutoRefresh();
-        showToast("자동 새로고침이 일시 중지되었습니다.", "info");
+        showToast("자동 갱신이 잠시 멈췄습니다.", "info");
       }
     });
 
@@ -627,7 +776,7 @@
       if (icon) icon.classList.add("pw-spin");
       try {
         const res = await apiFetch("/api/targets/check-all", { method: "POST" });
-        showToast(`${res.checked_count}개 타깃 일괄 점검이 완료되었습니다.`, "success");
+        showToast(`${res.checked_count}개 서비스 점검이 완료되었습니다.`, "success");
         await refreshAll({ silent: true });
       } catch (err) {
         showToast(`전체 점검 실패: ${err.message}`, "error");
@@ -665,14 +814,14 @@
             method: "PATCH",
             body: JSON.stringify(payload),
           });
-          showToast("타깃 설정이 수정되었습니다.", "success");
+          showToast("서비스 설정이 수정되었습니다.", "success");
         } else {
           const created = await apiFetch("/api/targets", {
             method: "POST",
             body: JSON.stringify(payload),
           });
           state.selectedTargetId = created.id;
-          showToast("새 모니터링 타깃이 등록되었습니다.", "success");
+          showToast("새 서비스가 등록되었습니다.", "success");
         }
         dom.targetModal.close();
         await refreshAll({ silent: true });
@@ -691,7 +840,7 @@
         await apiFetch(`/api/targets/${id}`, { method: "DELETE" });
         if (state.selectedTargetId === id) state.selectedTargetId = null;
         dom.deleteModal.close();
-        showToast("타깃이 삭제되었습니다.", "success");
+        showToast("서비스가 삭제되었습니다.", "success");
         await refreshAll({ silent: true });
       } catch (err) {
         showToast(`삭제 실패: ${err.message}`, "error");
@@ -730,7 +879,7 @@
       btn.disabled = true;
       try {
         await apiFetch(`/api/alerts/${alertId}/ack`, { method: "POST" });
-        showToast("알림이 확인 처리되었습니다.", "success");
+        showToast("알림이 확인 완료 처리되었습니다.", "success");
         await refreshAll({ silent: true });
       } catch (err) {
         btn.disabled = false;
@@ -761,7 +910,10 @@
           actionBtn.disabled = true;
           try {
             const res = await apiFetch(`/api/targets/${id}/check`, { method: "POST" });
-            showToast(`${target.name}: ${res.status} (${Number(res.latency_ms).toFixed(1)}ms)`, res.status === "DOWN" ? "error" : "success");
+            showToast(
+              `${target.name}: ${formatStatusLabel(res.status)} (${Number(res.latency_ms).toFixed(1)}ms)`,
+              res.status === "DOWN" ? "error" : "success"
+            );
             state.selectedTargetId = id;
             await refreshAll({ silent: true });
           } catch (err) {
@@ -797,6 +949,8 @@
 
   document.addEventListener("DOMContentLoaded", async () => {
     cacheDom();
+    initIntroBanner();
+    initToggletips();
     installDialogLightDismissFallback();
     bindEvents();
     refreshIcons();
