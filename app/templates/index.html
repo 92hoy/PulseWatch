@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("pulsewatch-theme");
+        var theme = saved === "light" || saved === "dark" ? saved : "dark";
+        document.documentElement.setAttribute("data-theme", theme);
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.setAttribute("content", theme);
+      } catch (_err) {}
+    })();
+  </script>
+  <title>{{ app_name }} — 실시간 웹사이트·API 상태 모니터링</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B0F19'/%3E%3Cpath d='M4 16h5l3.5-9 6 18 3.5-9H28' fill='none' stroke='%2310B981' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="pw-body antialiased min-h-screen">
+  <!-- Sticky Glassmorphism Navigation Bar -->
+  <header class="pw-navbar sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <a href="/" class="flex items-center gap-2.5 shrink-0 focus:outline-none">
+          <span class="pw-brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+            </svg>
+          </span>
+          <span class="text-base sm:text-lg font-bold tracking-tight pw-text-primary">{{ app_name }}</span>
+        </a>
+        <span class="pw-live-pill hidden sm:inline-flex items-center gap-1.5" title="실시간 모니터링 활성화">
+          <span class="pw-pulse-dot pw-dot-up"></span>
+          <span>Live</span>
+        </span>
+        <span id="last-updated-label" class="hidden lg:inline-block text-xs pw-text-muted font-mono tabular-nums">
+          동기화 대기 중...
+        </span>
+      </div>
+
+      <nav class="flex items-center gap-2 shrink-0" aria-label="대시보드 작업">
+        <button
+          id="auto-refresh-toggle"
+          type="button"
+          class="pw-btn pw-btn-ghost text-xs sm:text-sm"
+          aria-pressed="true"
+          title="15초 자동 새로고침 전환"
+        >
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          <span class="hidden md:inline">자동 15s</span>
+        </button>
+
+        <button
+          id="check-all-btn"
+          type="button"
+          class="pw-btn pw-btn-secondary text-xs sm:text-sm"
+        >
+          <i data-lucide="activity" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">전체 점검</span>
+        </button>
+
+        <button
+          id="add-target-btn"
+          type="button"
+          class="pw-btn pw-btn-primary text-xs sm:text-sm"
+        >
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>타깃 추가</span>
+        </button>
+
+        <a
+          href="/docs"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="pw-btn pw-btn-ghost text-xs sm:text-sm hidden sm:inline-flex"
+          title="Swagger OpenAPI 문서"
+        >
+          <i data-lucide="book-open" class="w-4 h-4"></i>
+          <span class="hidden lg:inline">/docs</span>
+        </a>
+
+        <button
+          id="theme-toggle-btn"
+          type="button"
+          class="pw-btn pw-btn-icon"
+          aria-label="라이트/다크 테마 전환"
+          title="테마 전환"
+        >
+          <i data-lucide="sun" class="w-4 h-4 pw-icon-sun"></i>
+          <i data-lucide="moon" class="w-4 h-4 pw-icon-moon"></i>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- 4-Column KPI Summary Strip -->
+    <section aria-label="핵심 모니터링 지표" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <article class="pw-card p-5">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-medium uppercase tracking-wider pw-text-muted">전체 모니터링 타깃</p>
+          <span class="pw-kpi-icon pw-kpi-indigo"><i data-lucide="server" class="w-4 h-4"></i></span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="kpi-total-targets" class="text-3xl font-semibold font-mono tabular-nums pw-text-primary">—</span>
+          <span id="kpi-active-sub" class="text-xs pw-text-muted">활성 —개</span>
+        </div>
+        <p class="mt-2 text-xs pw-text-muted">비동기 Semaphore 병렬 헬스체크</p>
+      </article>
+
+      <article class="pw-card p-5">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-medium uppercase tracking-wider pw-text-muted">상태 분포 (UP / DEG / DOWN)</p>
+          <span class="pw-kpi-icon pw-kpi-emerald"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
+        </div>
+        <div class="mt-3 flex items-center gap-3 font-mono tabular-nums">
+          <span class="inline-flex items-center gap-1.5 text-lg font-semibold pw-color-up">
+            <span class="pw-dot pw-dot-up"></span><span id="kpi-up-count">0</span>
+          </span>
+          <span class="pw-text-muted">/</span>
+          <span class="inline-flex items-center gap-1.5 text-lg font-semibold pw-color-degraded">
+            <span class="pw-dot pw-dot-degraded"></span><span id="kpi-degraded-count">0</span>
+          </span>
+          <span class="pw-text-muted">/</span>
+          <span class="inline-flex items-center gap-1.5 text-lg font-semibold pw-color-down">
+            <span class="pw-dot pw-dot-down"></span><span id="kpi-down-count">0</span>
+          </span>
+        </div>
+        <div id="kpi-status-bar" class="mt-3 h-1.5 w-full rounded-full overflow-hidden flex pw-bar-track" aria-hidden="true"></div>
+      </article>
+
+      <article class="pw-card p-5">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-medium uppercase tracking-wider pw-text-muted">응답시간 (평균 · P95)</p>
+          <span class="pw-kpi-icon pw-kpi-sky"><i data-lucide="gauge" class="w-4 h-4"></i></span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2.5">
+          <span id="kpi-avg-latency" class="text-3xl font-semibold font-mono tabular-nums pw-text-primary">—</span>
+          <span class="text-xs pw-text-muted">ms avg</span>
+        </div>
+        <p class="mt-2 text-xs pw-text-muted font-mono tabular-nums">
+          P95: <span id="kpi-p95-latency" class="font-medium pw-text-primary">—</span> ms (최근 24시간)
+        </p>
+      </article>
+
+      <article class="pw-card p-5">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-medium uppercase tracking-wider pw-text-muted">전체 가동률 (24H)</p>
+          <span class="pw-kpi-icon pw-kpi-amber"><i data-lucide="bell-ring" class="w-4 h-4"></i></span>
+        </div>
+        <div class="mt-3 flex items-baseline gap-2">
+          <span id="kpi-uptime" class="text-3xl font-semibold font-mono tabular-nums pw-text-primary">—%</span>
+        </div>
+        <p class="mt-2 text-xs pw-text-muted">
+          미확인 알림 <span id="kpi-unacked-alerts" class="font-mono font-semibold pw-color-down">0</span>건
+        </p>
+      </article>
+    </section>
+
+    <!-- Chart Panel (8 cols) + Alerts Feed (4 cols) -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+      <!-- Interactive Latency Area Chart -->
+      <article class="pw-card p-5 xl:col-span-8 flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="chart-target-name" class="text-base font-semibold pw-text-primary truncate">타깃을 선택하세요</h2>
+              <span id="chart-target-badge" class="pw-badge pw-badge-unknown hidden">UNKNOWN</span>
+            </div>
+            <p id="chart-target-url" class="text-xs font-mono pw-text-muted truncate mt-0.5">—</p>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <div class="pw-segmented" role="group" aria-label="조회 기간">
+              <button type="button" class="pw-seg-btn" data-range="1h">1H</button>
+              <button type="button" class="pw-seg-btn is-active" data-range="24h">24H</button>
+              <button type="button" class="pw-seg-btn" data-range="7d">7D</button>
+            </div>
+            <button id="export-csv-btn" type="button" class="pw-btn pw-btn-secondary text-xs" disabled>
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+          <div class="pw-mini-stat">
+            <span class="pw-mini-stat-label">평균</span>
+            <span id="metric-avg" class="pw-mini-stat-value">— ms</span>
+          </div>
+          <div class="pw-mini-stat">
+            <span class="pw-mini-stat-label">P95</span>
+            <span id="metric-p95" class="pw-mini-stat-value">— ms</span>
+          </div>
+          <div class="pw-mini-stat">
+            <span class="pw-mini-stat-label">가동률</span>
+            <span id="metric-uptime" class="pw-mini-stat-value">—%</span>
+          </div>
+          <div class="pw-mini-stat">
+            <span class="pw-mini-stat-label">체크 수</span>
+            <span id="metric-total" class="pw-mini-stat-value">0</span>
+          </div>
+        </div>
+
+        <div class="relative flex-1 min-h-[260px] w-full">
+          <canvas id="latency-chart" aria-label="응답시간 추이 차트"></canvas>
+          <div id="chart-empty-state" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center pw-text-muted">
+            <i data-lucide="line-chart" class="w-8 h-8 mb-2 opacity-50"></i>
+            <p class="text-sm font-medium">표시할 시계열 데이터가 없습니다.</p>
+            <p class="text-xs mt-1">타깃을 선택하거나 "즉시 점검"을 실행해 주세요.</p>
+          </div>
+        </div>
+      </article>
+
+      <!-- Recent Alerts Feed -->
+      <article class="pw-card p-5 xl:col-span-4 flex flex-col">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-semibold pw-text-primary">최근 알림 피드</h2>
+            <span id="alerts-unacked-pill" class="pw-count-pill">0</span>
+          </div>
+          <label class="inline-flex items-center gap-1.5 text-xs pw-text-muted cursor-pointer select-none">
+            <input id="alerts-unacked-filter" type="checkbox" class="rounded accent-emerald-500">
+            <span>미확인만</span>
+          </label>
+        </div>
+
+        <div id="alerts-feed" class="flex-1 space-y-2.5 overflow-y-auto max-h-[340px] pr-1">
+          <div class="pw-skeleton h-20 rounded-lg"></div>
+          <div class="pw-skeleton h-20 rounded-lg"></div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Target Monitoring Table -->
+    <section class="pw-card overflow-hidden">
+      <div class="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pw-border-b">
+        <div>
+          <h2 id="targets-table-heading" class="text-base font-semibold pw-text-primary">모니터링 타깃 목록</h2>
+          <p class="text-xs pw-text-muted mt-0.5">행을 클릭하면 상단 응답시간 차트가 해당 타깃으로 전환됩니다.</p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 pw-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input
+              id="target-search-input"
+              type="search"
+              placeholder="타깃 이름 또는 URL 검색..."
+              class="pw-input pl-9 w-56 text-xs sm:text-sm"
+            >
+          </div>
+          <select id="target-status-filter" class="pw-input text-xs sm:text-sm w-32" aria-label="상태 필터">
+            <option value="ALL">전체 상태</option>
+            <option value="UP">UP</option>
+            <option value="DEGRADED">DEGRADED</option>
+            <option value="DOWN">DOWN</option>
+          </select>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="targets-table-heading" class="table-wrapper">
+        <table class="pw-table w-full text-left border-collapse">
+          <thead>
+            <tr>
+              <th>타깃</th>
+              <th>상태</th>
+              <th>최근 10회 이력</th>
+              <th>응답시간</th>
+              <th>가동률 (24H)</th>
+              <th>마지막 점검</th>
+              <th class="text-right">작업</th>
+            </tr>
+          </thead>
+          <tbody id="targets-tbody">
+            <tr>
+              <td colspan="7" class="py-10 text-center pw-text-muted text-sm">데이터를 불러오는 중...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="pt-2 pb-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs pw-text-muted">
+      <p>{{ app_name }} v{{ app_version }} · FastAPI · SQLAlchemy 2.0 · httpx · APScheduler</p>
+      <p>
+        <a href="/docs" class="hover:underline">OpenAPI Docs</a> ·
+        <a href="/health" class="hover:underline">Health Probe</a>
+      </p>
+    </footer>
+  </main>
+
+  <!-- Target Create / Edit Native Modal Dialog -->
+  <dialog id="target-modal" closedby="any" aria-labelledby="target-modal-title" class="pw-dialog">
+    <form id="target-form" class="p-6 space-y-4">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h1 id="target-modal-title" class="text-lg font-semibold pw-text-primary">새 모니터링 타깃 추가</h1>
+          <p class="text-xs pw-text-muted mt-0.5">HTTP/HTTPS 엔드포인트와 지연·키워드 임계치를 설정합니다.</p>
+        </div>
+        <button type="button" id="modal-close-btn" class="pw-btn pw-btn-icon" aria-label="모달 닫기">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <input type="hidden" id="target-id-field">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="sm:col-span-2">
+          <label for="target-name-field" class="pw-label">타깃 이름</label>
+          <input id="target-name-field" type="text" required maxlength="120" autofocus placeholder="예: Production Auth API" class="pw-input w-full">
+        </div>
+
+        <div class="sm:col-span-2">
+          <label for="target-url-field" class="pw-label">URL</label>
+          <input id="target-url-field" type="url" required maxlength="500" placeholder="https://api.example.com/health" class="pw-input w-full font-mono text-sm">
+        </div>
+
+        <div>
+          <label for="target-method-field" class="pw-label">HTTP 메서드</label>
+          <select id="target-method-field" class="pw-input w-full">
+            <option value="GET">GET</option>
+            <option value="HEAD">HEAD</option>
+            <option value="POST">POST</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="target-expected-status-field" class="pw-label">기대 상태 코드</label>
+          <input id="target-expected-status-field" type="number" min="100" max="599" value="200" required class="pw-input w-full font-mono">
+        </div>
+
+        <div>
+          <label for="target-interval-field" class="pw-label">점검 주기 (초)</label>
+          <input id="target-interval-field" type="number" min="10" max="3600" value="60" required class="pw-input w-full font-mono">
+        </div>
+
+        <div>
+          <label for="target-timeout-field" class="pw-label">타임아웃 (초)</label>
+          <input id="target-timeout-field" type="number" min="0.5" max="60" step="0.5" value="5" required class="pw-input w-full font-mono">
+        </div>
+
+        <div>
+          <label for="target-latency-field" class="pw-label">지연 임계치 (ms)</label>
+          <input id="target-latency-field" type="number" min="50" max="60000" value="800" required class="pw-input w-full font-mono">
+        </div>
+
+        <div>
+          <label for="target-keyword-field" class="pw-label">응답 본문 키워드 (선택)</label>
+          <input id="target-keyword-field" type="text" maxlength="255" placeholder="예: healthy" class="pw-input w-full font-mono">
+        </div>
+
+        <div class="sm:col-span-2 flex items-center gap-2 pt-1">
+          <input id="target-active-field" type="checkbox" checked class="rounded accent-emerald-500">
+          <label for="target-active-field" class="text-sm pw-text-primary cursor-pointer">자동 주기 점검 활성화</label>
+        </div>
+      </div>
+
+      <div class="pt-3 flex items-center justify-end gap-2 border-t pw-border-b">
+        <button type="button" id="modal-cancel-btn" class="pw-btn pw-btn-secondary">취소</button>
+        <button type="submit" id="modal-submit-btn" class="pw-btn pw-btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Delete Confirmation Native Modal Dialog -->
+  <dialog id="delete-modal" closedby="any" aria-labelledby="delete-modal-title" class="pw-dialog pw-dialog-sm">
+    <div class="p-6 space-y-4">
+      <div class="flex items-start gap-3">
+        <span class="pw-kpi-icon pw-kpi-rose shrink-0"><i data-lucide="trash-2" class="w-4 h-4"></i></span>
+        <div>
+          <h1 id="delete-modal-title" class="text-base font-semibold pw-text-primary">타깃을 삭제할까요?</h1>
+          <p id="delete-modal-desc" class="text-xs pw-text-muted mt-1 leading-relaxed">
+            해당 타깃과 모든 시계열 점검 이력·알림 기록이 함께 삭제됩니다.
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" id="delete-cancel-btn" autofocus class="pw-btn pw-btn-secondary">취소</button>
+        <button type="button" id="delete-confirm-btn" class="pw-btn pw-btn-danger">삭제</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Toast Notification Stack -->
+  <div id="toast-container" aria-live="polite" aria-atomic="true" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
